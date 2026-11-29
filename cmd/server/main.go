@@ -80,4 +80,10 @@ func main() {
 	}
 
 	fmt.Println("successfully delete row 1")
+
+	err = ProductRep.UpdateTwoPrices(ctx, 2, 200, 3, 300)
+	if err != nil {
+		log.Fatal(err)
+	}
+
 }

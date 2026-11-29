@@ -71,27 +71,66 @@ func (p *ProductRepository) GetList(ctx context.Context, limit int) ([]model.Pro
 	return modProducts, nil
 }
 func (p *ProductRepository) UpdatePrice(ctx context.Context, id int64, newPrice int64) error {
-	err := p.queries.UpdatePrice(ctx, db.UpdatePriceParams{ID: id, Price: newPrice})
+	rows, err := p.queries.UpdatePrice(ctx, db.UpdatePriceParams{ID: id, Price: newPrice})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrProductNotFound
-		}
-
 		return err
+	}
+	if rows == 0 {
+		return ErrProductNotFound
 	}
 
 	return nil
 }
 
 func (p *ProductRepository) DeleteProduct(ctx context.Context, id int64) error {
-	err := p.queries.DeleteProduct(ctx, id)
+	rows, err := p.queries.DeleteProduct(ctx, id)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrProductNotFound
-		}
-
 		return err
 	}
 
+	if rows == 0 {
+		return ErrProductNotFound
+	}
+
 	return nil
+}
+
+func (p *ProductRepository) UpdateTwoPrices(
+	ctx context.Context,
+	firstID, firstPrice int64,
+	secondID, secondPrice int64,
+) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback(ctx)
+
+	qtx := p.queries.WithTx(tx)
+
+	rows, err := qtx.UpdatePrice(ctx, db.UpdatePriceParams{
+		ID:    firstID,
+		Price: firstPrice,
+	})
+
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return ErrProductNotFound
+	}
+
+	rows, err = qtx.UpdatePrice(ctx, db.UpdatePriceParams{
+		ID:    secondID,
+		Price: secondPrice,
+	})
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return ErrProductNotFound
+	}
+
+	return tx.Commit(ctx)
 }

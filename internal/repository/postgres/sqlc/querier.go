@@ -10,10 +10,10 @@ import (
 
 type Querier interface {
 	CreateProduct(ctx context.Context, arg CreateProductParams) (int64, error)
-	DeleteProduct(ctx context.Context, id int64) error
+	DeleteProduct(ctx context.Context, id int64) (int64, error)
 	GetProduct(ctx context.Context, id int64) (Product, error)
 	ListProducts(ctx context.Context) ([]Product, error)
-	UpdatePrice(ctx context.Context, arg UpdatePriceParams) error
+	UpdatePrice(ctx context.Context, arg UpdatePriceParams) (int64, error)
 }
 
 var _ Querier = (*Queries)(nil)

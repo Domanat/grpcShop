@@ -26,14 +26,17 @@ func (q *Queries) CreateProduct(ctx context.Context, arg CreateProductParams) (i
 	return id, err
 }
 
-const deleteProduct = `-- name: DeleteProduct :exec
+const deleteProduct = `-- name: DeleteProduct :execrows
 DELETE FROM products 
 WHERE id = $1
 `
 
-func (q *Queries) DeleteProduct(ctx context.Context, id int64) error {
-	_, err := q.db.Exec(ctx, deleteProduct, id)
-	return err
+func (q *Queries) DeleteProduct(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteProduct, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getProduct = `-- name: GetProduct :one
@@ -75,7 +78,7 @@ func (q *Queries) ListProducts(ctx context.Context) ([]Product, error) {
 	return items, nil
 }
 
-const updatePrice = `-- name: UpdatePrice :exec
+const updatePrice = `-- name: UpdatePrice :execrows
 UPDATE products 
 SET price = $2
 WHERE id = $1
@@ -86,7 +89,10 @@ type UpdatePriceParams struct {
 	Price int64 `json:"price"`
 }
 
-func (q *Queries) UpdatePrice(ctx context.Context, arg UpdatePriceParams) error {
-	_, err := q.db.Exec(ctx, updatePrice, arg.ID, arg.Price)
-	return err
+func (q *Queries) UpdatePrice(ctx context.Context, arg UpdatePriceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updatePrice, arg.ID, arg.Price)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
