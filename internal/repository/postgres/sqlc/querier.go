@@ -13,6 +13,7 @@ type Querier interface {
 	DeleteProduct(ctx context.Context, id int64) error
 	GetProduct(ctx context.Context, id int64) (Product, error)
 	ListProducts(ctx context.Context) ([]Product, error)
+	UpdatePrice(ctx context.Context, arg UpdatePriceParams) error
 }
 
 var _ Querier = (*Queries)(nil)

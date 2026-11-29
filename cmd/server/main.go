@@ -2,9 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
-	db "shop/internal/repository/postgres/sqlc"
 	"shop/internal/storage/postgres"
 	"time"
 )
@@ -42,22 +42,42 @@ func main() {
 
 	defer pool.Close()
 
-	queries := db.New(pool)
+	ProductRep := postgres.NewProductRepository(pool)
 
-	id, err := queries.CreateProduct(ctx, db.CreateProductParams{
-		Name:  "Baobab",
-		Price: 9999,
-	})
-
+	id, err := ProductRep.Create(ctx, "Jopa", 9999)
 	if err != nil {
 		log.Fatal(err)
 	}
+	fmt.Println("Created with id: ", id)
 
-	product, err := queries.GetProduct(ctx, id)
+	product, err := ProductRep.GetById(ctx, 889)
 	if err != nil {
-		log.Fatal(err)
+		if errors.Is(err, postgres.ErrProductNotFound) {
+			fmt.Println("No product found")
+		} else {
+			log.Fatal("Error")
+		}
 	}
 
 	fmt.Println(product)
 
+	err = ProductRep.UpdatePrice(ctx, 67, 399)
+	if err != nil {
+		if errors.Is(err, postgres.ErrProductNotFound) {
+			fmt.Println("No product found")
+		} else {
+			log.Fatal("Error")
+		}
+	}
+
+	err = ProductRep.DeleteProduct(ctx, 152)
+	if err != nil {
+		if errors.Is(err, postgres.ErrProductNotFound) {
+			fmt.Println("No product found")
+		} else {
+			log.Fatal("Error")
+		}
+	}
+
+	fmt.Println("successfully delete row 1")
 }

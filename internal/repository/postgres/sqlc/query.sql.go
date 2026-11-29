@@ -74,3 +74,19 @@ func (q *Queries) ListProducts(ctx context.Context) ([]Product, error) {
 	}
 	return items, nil
 }
+
+const updatePrice = `-- name: UpdatePrice :exec
+UPDATE products 
+SET price = $2
+WHERE id = $1
+`
+
+type UpdatePriceParams struct {
+	ID    int64 `json:"id"`
+	Price int64 `json:"price"`
+}
+
+func (q *Queries) UpdatePrice(ctx context.Context, arg UpdatePriceParams) error {
+	_, err := q.db.Exec(ctx, updatePrice, arg.ID, arg.Price)
+	return err
+}

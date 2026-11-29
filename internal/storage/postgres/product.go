@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"shop/internal/model"
+	db "shop/internal/repository/postgres/sqlc"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -14,58 +15,83 @@ import (
 var ErrProductNotFound = errors.New("product not found")
 
 type ProductRepository struct {
-	pool *pgxpool.Pool
+	pool    *pgxpool.Pool
+	queries *db.Queries
 }
 
 func NewProductRepository(pool *pgxpool.Pool) *ProductRepository {
-	return &ProductRepository{pool: pool}
+	return &ProductRepository{pool: pool, queries: db.New(pool)}
 }
 
 func (p *ProductRepository) Create(ctx context.Context, name string, price int64) (int64, error) {
-	query := `INSERT INTO products (name, price) VALUES ($1, $2) RETURNING id`
 
-	var newId int64
-
-	err := p.pool.QueryRow(ctx, query, name, price).Scan(&newId)
+	newId, err := p.queries.CreateProduct(ctx, db.CreateProductParams{Name: name, Price: price})
 	if err != nil {
-		return -1, fmt.Errorf("Error inserting into database %w\n", err)
+		return -1, err
 	}
 
 	return newId, nil
 }
 
 func (p *ProductRepository) GetById(ctx context.Context, id int64) (model.Product, error) {
-	var product model.Product
 
-	err := p.pool.QueryRow(
-		ctx,
-		`SELECT * from products WHERE id = $1`,
-		id,
-	).Scan(&product.ID, &product.Name, &product.Price)
-
+	dbProduct, err := p.queries.GetProduct(ctx, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return model.Product{}, fmt.Errorf("Get product: %d: %w", id, ErrProductNotFound)
 		}
-		return model.Product{}, fmt.Errorf("Get product: %d: %w", id, err)
+		return model.Product{}, fmt.Errorf("Get Product %d: %w", id, err)
 	}
 
-	return product, nil
+	modProduct := model.Product{
+		ID:    dbProduct.ID,
+		Name:  dbProduct.Name,
+		Price: dbProduct.Price,
+	}
+
+	return modProduct, nil
 }
 
 func (p *ProductRepository) GetList(ctx context.Context, limit int) ([]model.Product, error) {
-	query := `SELECT id, name, price FROM products ORDER BY id LIMIT $1`
-
-	rows, err := p.pool.Query(ctx, query, limit)
+	dbProducts, err := p.queries.ListProducts(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("Query failed: %w\n", err)
+		return []model.Product{}, err
 	}
 
-	defer rows.Close()
-	products, err := pgx.CollectRows(rows, pgx.RowToStructByName[model.Product])
-	if err != nil {
-		return nil, fmt.Errorf("Error collecting rows %w", err)
+	var modProducts []model.Product
+
+	for _, val := range dbProducts {
+		modProducts = append(modProducts, model.Product{
+			ID:    val.ID,
+			Name:  val.Name,
+			Price: val.Price,
+		})
 	}
 
-	return products, nil
+	return modProducts, nil
+}
+func (p *ProductRepository) UpdatePrice(ctx context.Context, id int64, newPrice int64) error {
+	err := p.queries.UpdatePrice(ctx, db.UpdatePriceParams{ID: id, Price: newPrice})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrProductNotFound
+		}
+
+		return err
+	}
+
+	return nil
+}
+
+func (p *ProductRepository) DeleteProduct(ctx context.Context, id int64) error {
+	err := p.queries.DeleteProduct(ctx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrProductNotFound
+		}
+
+		return err
+	}
+
+	return nil
 }
