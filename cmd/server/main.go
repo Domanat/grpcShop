@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"shop/internal/migrations"
 	"shop/internal/storage/postgres"
 	"time"
 )
@@ -34,6 +35,10 @@ func main() {
 	defer cancel()
 
 	dsn := "postgres://app:secret@localhost:5432/products?sslmode=disable"
+
+	if err := migrations.Up(dsn); err != nil {
+		log.Fatalf("database migrations: %v", err)
+	}
 
 	pool, err := postgres.NewPool(ctx, dsn)
 	if err != nil {
