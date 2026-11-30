@@ -7,7 +7,10 @@ import (
 	"log"
 	"shop/internal/migrations"
 	"shop/internal/storage/postgres"
+	redis_product "shop/internal/storage/redis"
 	"time"
+
+	"github.com/redis/go-redis/v9"
 )
 
 func main() {
@@ -49,20 +52,25 @@ func main() {
 
 	ProductRep := postgres.NewProductRepository(pool)
 
+	redisClient := redis.NewClient(&redis.Options{
+		Addr: "localhost:6379",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	defer redisClient.Close()
+
+	CachedRepo := redis_product.NewCachedProductRepository(ProductRep, redisClient, 60*time.Second)
+
 	id, err := ProductRep.Create(ctx, "Jopa", 9999)
 	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println("Created with id: ", id)
 
-	product, err := ProductRep.GetById(ctx, 889)
-	if err != nil {
-		if errors.Is(err, postgres.ErrProductNotFound) {
-			fmt.Println("No product found")
-		} else {
-			log.Fatal("Error")
-		}
-	}
+	product, err := CachedRepo.GetById(ctx, 889)
+	
 
 	fmt.Println(product)
 
