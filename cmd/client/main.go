@@ -3,12 +3,45 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
-	"shop/internal/model"
-	"shop/internal/storage/postgres"
+	"shop/internal/cache/redis"
+	"time"
 
-	"github.com/jackc/pgx/v5"
+	extRedis "github.com/redis/go-redis/v9"
 )
+
+func UseRedis(ctx context.Context) {
+	redisClient, err := redis.NewClient(ctx, "localhost:6379")
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	defer redisClient.Close()
+
+	err = redisClient.Set(ctx, "product:1", "phone", 60*time.Second).Err()
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	value, err := redisClient.Get(ctx, "product:1").Result()
+	if errors.Is(err, extRedis.Nil) {
+		//Cache miss
+		// Go to postgres
+		fmt.Println("Making request to postgres")
+	} else if err != nil {
+		//redis error
+		log.Fatal(err)
+	} else {
+		// cache hit
+		fmt.Println("Found ", value)
+	}
+
+	err = redisClient.Del(ctx, "product:1").Err()
+	if err != nil {
+		log.Fatal(err)
+	}
+}
 
 func main() {
 	// conn, err := grpc.NewClient("localhost:50051", grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -54,44 +87,6 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	dsn := "postgres://app:secret@localhost:5432/products?sslmode=disable"
-
-	pool, err := postgres.NewPool(ctx, dsn)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	defer pool.Close()
-
-	prodRepository := postgres.NewProductRepository(pool)
-
-	products := []model.Product{
-		{Name: "Max", Price: 1111},
-		{Name: "ASYA", Price: 2000},
-		{Name: "LLL", Price: 3000},
-		{Name: "KIRA", Price: 4000},
-	}
-
-	for _, p := range products {
-		id, err := prodRepository.Create(ctx, p.Name, p.Price)
-		if err != nil {
-			log.Print(err)
-		} else {
-			log.Printf("Add %d successfully\n", id)
-		}
-	}
-
-	id := 2
-
-	product, err := prodRepository.GetById(ctx, int64(id))
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			log.Printf("No actual data for this id %d", id)
-		} else {
-			log.Printf("Error %v", err)
-		}
-	} else {
-		log.Printf("Get %s:%d succesfully", product.Name, product.Price)
-	}
+	UseRedis(ctx)
 
 }
