@@ -2,8 +2,13 @@ package redis_product
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
 	"shop/internal/model"
 	"shop/internal/repository/postgres/sqlc/cached"
+	"shop/internal/storage/postgres"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -26,25 +31,55 @@ func (r *CachedProductRepository) GetById(
 	id int64,
 ) (model.Product, error) {
 
-	// strId := fmt.Sprintf("product:%d", int(id))
-	// value, err := redisClient.Get(ctx, strId).Result()
-	// if errors.Is(err, redis.Nil) {
-	// 	//cache miss
-	// 	product, err := r.repo.GetById(ctx, id)
-	// 	if err != nil {
-	// 		if errors.Is(err, postgres.ErrProductNotFound) {
-	// 			fmt.Println("No product found")
-	// 		} else {
-	// 			log.Fatal("Error")
-	// 		}
-	// 	}
+	strId := fmt.Sprintf("product:%d", id)
+	value, err := r.cache.Get(ctx, strId).Bytes()
+	if err != nil {
 
-	// 	err = json.Unmarshal(product, strProduct)
+		// Run singleflight
+		result, err, _ := r.group.Do(strId, func() (any, error) {
+			dbCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
 
-	// 	err = r.cache.Set(ctx, strId)
+			product, err := r.repo.GetById(dbCtx, id)
+			if err != nil {
+				if errors.Is(err, postgres.ErrProductNotFound) {
+					fmt.Println("No product found")
+					return model.Product{}, nil
+				} else {
+					return model.Product{}, err
+				}
+			}
 
-	// 	return product, nil
-	// }
+			jsProduct, err := json.Marshal(product)
+			if err != nil {
+				log.Println("Can't marshall result")
+				return product, nil
+			}
+
+			err = r.cache.Set(dbCtx, strId, jsProduct, r.ttl).Err()
+			if err != nil {
+				log.Println("can't add to redis")
+				return product, nil
+			}
+
+			return product, nil
+		})
+
+		if err != nil {
+			log.Println(err)
+		}
+
+		return result.(model.Product), nil
+
+	} else {
+		var product model.Product
+		err = json.Unmarshal(value, &product)
+		if err != nil {
+			log.Println(err)
+			return model.Product{}, err
+		}
+		return product, nil
+	}
 }
 
 func (r *CachedProductRepository) UpdatePrice(
@@ -52,5 +87,19 @@ func (r *CachedProductRepository) UpdatePrice(
 	id int64,
 	price int64,
 ) error {
+	err := r.repo.UpdatePrice(ctx, id, price)
+	if err != nil {
+		if errors.Is(err, postgres.ErrProductNotFound) {
+			return postgres.ErrProductNotFound
+		}
+	}
 
+	strKey := fmt.Sprintf("product:%d", id)
+	_, err = r.cache.Del(ctx, strKey).Result()
+	if err != nil {
+		log.Println("nothing to delete")
+		return err
+	}
+
+	return nil
 }
