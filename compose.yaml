@@ -2,24 +2,46 @@ services:
   # База данных PostgreSQL
   postgres:
     image: postgres:16-alpine
-    container_name: shop-postgres
+    restart: unless-stopped
     environment:
       POSTGRES_USER: myuser
       POSTGRES_PASSWORD: mypassword
       POSTGRES_DB: mydb
-    ports:
-      - "5433:5432" # Пробрасывает порт наружу. Вы сможете подключиться к ней из Go как к localhost:5432
     volumes:
       - pgdata:/var/lib/postgresql/data # Сохраняет данные БД на вашем диске, чтобы они не удалялись при перезапуске
+    healthcheck:
+      test: [ "CMD", "pg_isready", "-h", "127.0.0.1", "-U", "myuser", "-d", "mydb" ]
+      interval: 5s
+      timeout: 3s
+      retries: 5
 
   # Кэш Redis
   redis:
     image: redis:8-alpine
-    container_name: shop-redis
-    ports:
-      - "6379:6379" # Доступен из Go как localhost:6379
+    restart: unless-stopped
     volumes:
       - redisdata:/data
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      POSTGRES_DSN: "postgres://myuser:mypassword@postgres:5432/mydb?sslmode=disable"
+      REDIS_ADDR: "redis:6379"
+      GRPC_ADDR: ":50051"
+    ports:
+      - "50051:50051"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
 
 volumes:
   pgdata:

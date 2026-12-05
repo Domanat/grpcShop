@@ -16,7 +16,12 @@ import (
 )
 
 func main() {
-	lis, err := net.Listen("tcp", ":50051")
+	servAddr, ok := os.LookupEnv("GRPC_ADDR")
+	if !ok {
+		log.Fatal("Can't get GRPC serv addr")
+	}
+
+	lis, err := net.Listen("tcp", servAddr)
 	if err != nil {
 		log.Fatal(err)
 	}

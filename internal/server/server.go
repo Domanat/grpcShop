@@ -3,7 +3,9 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
+	"os"
 	productv1 "shop/api/product/v1"
 	rediscache "shop/internal/cache/redis"
 	"shop/internal/model"
@@ -43,7 +45,12 @@ func (s *Server) Init(ctx context.Context) error {
 
 	var err error
 	// Create postgres
-	dsn := "postgres://myuser:mypassword@localhost:5432/mydb?sslmode=disable"
+
+	dsn, ok := os.LookupEnv("POSTGRES_DSN")
+	if !ok {
+		return fmt.Errorf("Can't find POSTGRES_DSN")
+	}
+
 	s.pool, err = postgres.NewPool(initCtx, dsn)
 	if err != nil {
 		return err
@@ -52,7 +59,12 @@ func (s *Server) Init(ctx context.Context) error {
 	productRepos := postgres.NewProductRepository(s.pool)
 
 	// Create Redis
-	s.redisClient, err = rediscache.NewClient(initCtx, "localhost:6379")
+	redisAddr, ok := os.LookupEnv("REDIS_ADDR")
+	if !ok {
+		return fmt.Errorf("Can't get redis addr")
+	}
+
+	s.redisClient, err = rediscache.NewClient(initCtx, redisAddr)
 	if err != nil {
 		s.pool.Close()
 		return err
