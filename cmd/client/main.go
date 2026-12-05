@@ -6,7 +6,6 @@ import (
 	"log"
 	productv1 "shop/api/product/v1"
 	timeout "shop/internal"
-	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -20,10 +19,19 @@ func fetchProduct(client productv1.ProductServiceClient, id int64) {
 
 	productResp, err := client.GetProduct(ctx, &productv1.GetProductRequest{Id: id})
 	if err != nil {
-		log.Print(err)
+		if st, ok := status.FromError(err); ok {
+			switch st.Code() {
+			case codes.NotFound:
+				log.Printf("Product not found: %s", st.Message())
+			default:
+				log.Printf("grpc error [%s]:%s", st.Code(), st.Message())
+			}
+		} else {
+			log.Printf("non-grpc error: %v", err)
+		}
+	} else {
+		fmt.Println(productResp)
 	}
-
-	fmt.Println(productResp)
 }
 
 func main() {
@@ -36,69 +44,17 @@ func main() {
 
 	myClient := productv1.NewProductServiceClient(conn)
 
-	//var num int
-
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
-
-	productResp, err := myClient.GetProduct(ctx, &productv1.GetProductRequest{Id: 1})
-	if err != nil {
-		if st, ok := status.FromError(err); ok {
-			switch st.Code() {
-			case codes.NotFound:
-				log.Printf("Product not found: %s", st.Message())
-			default:
-				log.Printf("grpc error [%s]:%s", st.Code(), st.Message())
-			}
-		} else {
-			log.Printf("non-grpc error: %v", err)
+	var num int
+	for {
+		fmt.Print("Enter a number: ")
+		_, err := fmt.Scan(&num)
+		if err != nil {
+			fmt.Println("Wrong input: ", err)
+			continue
 		}
+
+		fetchProduct(myClient, int64(num))
 	}
-
-	fmt.Println(productResp)
-
-	productResp, err = myClient.GetProduct(ctx, &productv1.GetProductRequest{Id: 2})
-	if err != nil {
-		if st, ok := status.FromError(err); ok {
-			switch st.Code() {
-			case codes.NotFound:
-				log.Printf("Product not found: %s", st.Message())
-			default:
-				log.Printf("grpc error [%s]:%s", st.Code(), st.Message())
-			}
-		} else {
-			log.Printf("non-grpc error: %v", err)
-		}
-	}
-
-	fmt.Println(productResp)
-
-	productResp, err = myClient.GetProduct(ctx, &productv1.GetProductRequest{Id: 666})
-	if err != nil {
-		if st, ok := status.FromError(err); ok {
-			switch st.Code() {
-			case codes.NotFound:
-				log.Printf("Product not found: %s", st.Message())
-			default:
-				log.Printf("grpc error [%s]:%s", st.Code(), st.Message())
-			}
-		} else {
-			log.Printf("non-grpc error: %v", err)
-		}
-	}
-
-	fmt.Println(productResp)
-
-	// for {
-	// 	fmt.Print("Enter a number: ")
-	// 	_, err := fmt.Scan(&num)
-	// 	if err != nil {
-	// 		fmt.Println("Wrong input: ", err)
-	// 		continue
-	// 	}
-
-	// 	fetchProduct(myClient, int64(num))
-	// }
 
 	// For Stream
 	// stream, err := myClient.ListProducts(ctx, &productv1.ListProductsRequest{})
