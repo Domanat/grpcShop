@@ -2,78 +2,65 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"log"
-	"shop/internal/cache/redis"
-	"shop/internal/storage/postgres"
-	redis_product "shop/internal/storage/redis"
+	"net"
+	"os"
+	"os/signal"
+	productv1 "shop/api/product/v1"
+	"shop/internal/server"
+	"syscall"
 	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/reflection"
 )
 
 func main() {
-	// lis, err := net.Listen("tcp", ":50051")
-	// if err != nil {
-	// 	log.Fatal(err)
-	// }
-
-	// myServ := server.Server{}
-	// myServ.Init()
-
-	// grpcServ := grpc.NewServer(grpc.ChainUnaryInterceptor(
-	// 	server.LoggingInterceptor,
-	// 	server.ValidatorInterceptor,
-	// ))
-	// productv1.RegisterProductServiceServer(grpcServ, &myServ)
-
-	// reflection.Register(grpcServ)
-
-	// log.Printf("Server started on 50051")
-
-	// log.Fatal(grpcServ.Serve(lis))
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-
-	dsn := "postgres://myuser:mypassword@localhost:5433/mydb?sslmode=disable"
-
-	// if err := migrations.Up(dsn); err != nil {
-	// 	log.Fatalf("database migrations: %v", err)
-	// }
-
-	pool, err := postgres.NewPool(ctx, dsn)
+	lis, err := net.Listen("tcp", ":50051")
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	defer pool.Close()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
-	ProductRep := postgres.NewProductRepository(pool)
-
-	redisClient, err := redis.NewClient(ctx, "localhost:6379")
+	// Create my server
+	myServ := server.Server{}
+	err = myServ.Init(ctx)
 	if err != nil {
-		log.Fatal(err)
+		log.Fatalf("Error init server: %v", err)
 	}
+	defer myServ.Close()
 
-	defer redisClient.Close()
+	// Create grpc server
+	grpcServ := grpc.NewServer(grpc.ChainUnaryInterceptor(
+		server.LoggingInterceptor,
+		server.ValidatorInterceptor,
+	))
+	productv1.RegisterProductServiceServer(grpcServ, &myServ)
 
-	CachedRepo := redis_product.NewCachedProductRepository(ProductRep, redisClient, 90*time.Hour)
+	reflection.Register(grpcServ)
 
-	product, err := CachedRepo.GetById(ctx, 1)
-	if err != nil {
-		log.Fatal(err)
-	}
+	go func() {
+		<-ctx.Done()
+		log.Println("Shutting down")
 
-	fmt.Println(product)
+		done := make(chan struct{})
+		go func() {
+			grpcServ.GracefulStop()
+			close(done)
+		}()
 
-	product, err = CachedRepo.GetById(ctx, 2)
-	if err != nil {
-		log.Fatal(err)
-	}
+		select {
+		case <-done:
+			log.Println("gRPC server stopped")
+		case <-time.After(5 * time.Second):
+			log.Println("Graceful shutdown timed out")
+			grpcServ.Stop()
+		}
+	}()
 
-	fmt.Println(product)
+	log.Printf("Server started on 50051")
 
-	err = CachedRepo.UpdatePrice(ctx, 1, 9999)
-	if err != nil {
-		log.Fatal(err)
-	}
+	grpcServ.Serve(lis)
 }

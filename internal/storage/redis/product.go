@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	timeout "shop/internal"
 	"shop/internal/model"
 	"shop/internal/repository/postgres/sqlc/cached"
 	"shop/internal/storage/postgres"
@@ -37,14 +38,14 @@ func (r *CachedProductRepository) GetById(
 
 		// Run singleflight
 		result, err, _ := r.group.Do(strId, func() (any, error) {
-			dbCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			dbCtx, cancel := context.WithTimeout(context.Background(), timeout.GetInitTimeout())
 			defer cancel()
 
 			product, err := r.repo.GetById(dbCtx, id)
 			if err != nil {
 				if errors.Is(err, postgres.ErrProductNotFound) {
 					fmt.Println("No product found")
-					return model.Product{}, nil
+					return model.Product{}, postgres.ErrProductNotFound
 				} else {
 					return model.Product{}, err
 				}
@@ -66,7 +67,7 @@ func (r *CachedProductRepository) GetById(
 		})
 
 		if err != nil {
-			log.Println(err)
+			return model.Product{}, err
 		}
 
 		return result.(model.Product), nil
@@ -85,9 +86,9 @@ func (r *CachedProductRepository) GetById(
 func (r *CachedProductRepository) UpdatePrice(
 	ctx context.Context,
 	id int64,
-	price int64,
+	newPrice int64,
 ) error {
-	err := r.repo.UpdatePrice(ctx, id, price)
+	err := r.repo.UpdatePrice(ctx, id, newPrice)
 	if err != nil {
 		if errors.Is(err, postgres.ErrProductNotFound) {
 			return postgres.ErrProductNotFound

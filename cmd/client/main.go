@@ -2,67 +2,103 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
-	"shop/internal/cache/redis"
+	productv1 "shop/api/product/v1"
+	timeout "shop/internal"
 	"time"
 
-	extRedis "github.com/redis/go-redis/v9"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 )
 
-func UseRedis(ctx context.Context) {
-	redisClient, err := redis.NewClient(ctx, "localhost:6379")
+func fetchProduct(client productv1.ProductServiceClient, id int64) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout.GetInitTimeout())
+	defer cancel()
+
+	productResp, err := client.GetProduct(ctx, &productv1.GetProductRequest{Id: id})
 	if err != nil {
-		log.Fatal(err)
+		log.Print(err)
 	}
 
-	defer redisClient.Close()
-
-	err = redisClient.Set(ctx, "product:1", "phone", 60*time.Second).Err()
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	value, err := redisClient.Get(ctx, "product:1").Result()
-	if errors.Is(err, extRedis.Nil) {
-		//Cache miss
-		// Go to postgres
-		fmt.Println("Making request to postgres")
-	} else if err != nil {
-		//redis error
-		log.Fatal(err)
-	} else {
-		// cache hit
-		fmt.Println("Found ", value)
-	}
-
-	err = redisClient.Del(ctx, "product:1").Err()
-	if err != nil {
-		log.Fatal(err)
-	}
+	fmt.Println(productResp)
 }
 
 func main() {
-	// conn, err := grpc.NewClient("localhost:50051", grpc.WithTransportCredentials(insecure.NewCredentials()))
-	// if err != nil {
-	// 	log.Fatal(err)
+	conn, err := grpc.NewClient("localhost:50051", grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	defer conn.Close()
+
+	myClient := productv1.NewProductServiceClient(conn)
+
+	//var num int
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+
+	productResp, err := myClient.GetProduct(ctx, &productv1.GetProductRequest{Id: 1})
+	if err != nil {
+		if st, ok := status.FromError(err); ok {
+			switch st.Code() {
+			case codes.NotFound:
+				log.Printf("Product not found: %s", st.Message())
+			default:
+				log.Printf("grpc error [%s]:%s", st.Code(), st.Message())
+			}
+		} else {
+			log.Printf("non-grpc error: %v", err)
+		}
+	}
+
+	fmt.Println(productResp)
+
+	productResp, err = myClient.GetProduct(ctx, &productv1.GetProductRequest{Id: 2})
+	if err != nil {
+		if st, ok := status.FromError(err); ok {
+			switch st.Code() {
+			case codes.NotFound:
+				log.Printf("Product not found: %s", st.Message())
+			default:
+				log.Printf("grpc error [%s]:%s", st.Code(), st.Message())
+			}
+		} else {
+			log.Printf("non-grpc error: %v", err)
+		}
+	}
+
+	fmt.Println(productResp)
+
+	productResp, err = myClient.GetProduct(ctx, &productv1.GetProductRequest{Id: 666})
+	if err != nil {
+		if st, ok := status.FromError(err); ok {
+			switch st.Code() {
+			case codes.NotFound:
+				log.Printf("Product not found: %s", st.Message())
+			default:
+				log.Printf("grpc error [%s]:%s", st.Code(), st.Message())
+			}
+		} else {
+			log.Printf("non-grpc error: %v", err)
+		}
+	}
+
+	fmt.Println(productResp)
+
+	// for {
+	// 	fmt.Print("Enter a number: ")
+	// 	_, err := fmt.Scan(&num)
+	// 	if err != nil {
+	// 		fmt.Println("Wrong input: ", err)
+	// 		continue
+	// 	}
+
+	// 	fetchProduct(myClient, int64(num))
 	// }
-
-	// defer conn.Close()
-
-	// myClient := productv1.NewProductServiceClient(conn)
-
-	// ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
-	// defer cancel()
-
-	// // For Unary
-	// productResp, err := myClient.GetProduct(ctx, &productv1.GetProductRequest{Id: 2})
-	// if err != nil {
-	// 	log.Fatal(err)
-	// }
-
-	// log.Printf("Result: %s\n", productResp.Product.Name)
 
 	// For Stream
 	// stream, err := myClient.ListProducts(ctx, &productv1.ListProductsRequest{})
@@ -81,12 +117,5 @@ func main() {
 
 	// 	log.Printf("product : %s", product.Name)
 	// }
-
-	// Database work
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	UseRedis(ctx)
 
 }
